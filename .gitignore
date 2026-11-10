@@ -1,0 +1,7 @@
+# LoRaWAN keys - copy firmware/holter/secrets.example.h to secrets.h
+firmware/holter/secrets.h
+__pycache__/
+*.pyc
+.venv/
+# Node-RED credentials are never exported in flows; keep any local copies out
+*_cred.json
