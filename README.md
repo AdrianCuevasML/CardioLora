@@ -26,6 +26,25 @@ M2 SYRIUS, Avignon Université — course *AMS application IoT et edge computing
 | **Downlink** | alarm thresholds set remotely, confirmed by the device in its next uplink |
 | **Validation** | 26 unit tests · alarm rules evaluated on 1,000 labelled MIT-BIH fragments · 8 acceptance scenarios on the real chain |
 
+## Interfaces
+
+Real screenshots of the acceptance tests on the hardware; click one to open the full page.
+
+<a href="docs/acceptance/screenshots/S8_local_AFIB-201m-0.png"><img src="docs/img/ui-local.png" alt="Local dashboard: live ECG of an atrial-fibrillation fragment, heart-rate gauge, irregular-rhythm alarm, LoRa link and recorded history" width="100%"></a>
+
+<sub><b>Local dashboard</b> <code>/ui</code>: live ECG, raw values, heart rate and alarm, recorded history, LoRa RSSI/SNR. Here an MIT-BIH atrial-fibrillation fragment raises the irregular-rhythm alarm.</sub>
+
+<table>
+<tr>
+<td width="50%"><a href="docs/acceptance/screenshots/S2_app_overview.png"><img src="docs/img/ui-app-alarm.png" alt="Physician app with a high heart rate alarm at 150 bpm" width="100%"></a><br><sub><b>Physician app</b> <code>/holter/app/</code>: a 150 bpm signal has just raised the high-rate alarm. Built only from TTN uplinks.</sub></td>
+<td width="50%"><a href="docs/acceptance/screenshots/S8_app_events_afib_rerun.png"><img src="docs/img/ui-app-journal.png" alt="Alarm journal with start, end, duration and acknowledgement of each episode" width="100%"></a><br><sub><b>Alarm journal</b>: every episode with start, end, duration and rate, acknowledged with initials and a comment.</sub></td>
+</tr>
+<tr>
+<td><a href="docs/acceptance/screenshots/app/review_acceptance_session.png"><img src="docs/img/ui-app-review.png" alt="Review of a period: heart-rate band with shaded alarm episodes" width="100%"></a><br><sub><b>Period review</b>: heart rate with the alarm episodes shaded, data coverage and CSV export.</sub></td>
+<td><a href="docs/acceptance/screenshots/app/dark_dialog_thresholds.png"><img src="docs/img/ui-app-thresholds.png" alt="Dialog to change the alarm thresholds, dark theme" width="100%"></a><br><sub><b>Remote thresholds</b> (dark theme): sent by downlink, confirmed by the device echo, limited to TTN's 10 downlinks per day.</sub></td>
+</tr>
+</table>
+
 ## How it works
 
 <img src="docs/img/data-paths.svg" alt="Data paths: every sample over USB to the Raspberry Pi, 6-byte summaries over LoRaWAN through The Things Network, thresholds back by downlink" width="100%">
@@ -83,19 +102,6 @@ sequenceDiagram
     U->>T: next uplink echoes 60 / 100 (t = 10 s)
     T->>A: echo matches, status "confirmed", 1 of 10 daily downlinks used
 ```
-
-## Interfaces
-
-<table>
-<tr>
-<td width="50%"><img src="docs/acceptance/screenshots/S8_local_AFIB-201m-0.png" alt="Local dashboard"><br><sub><b>Local dashboard</b> <code>/ui</code>: live ECG, raw values, heart rate and alarm, recorded history, LoRa RSSI/SNR. Here an MIT-BIH atrial-fibrillation fragment raises the irregular-rhythm alarm.</sub></td>
-<td width="50%"><img src="docs/acceptance/screenshots/notice_app.png" alt="Physician app overview"><br><sub><b>Physician app</b> <code>/holter/app/</code>: patient, current rate, active alarms, thresholds, link quality and 6-hour trend, built only from TTN uplinks.</sub></td>
-</tr>
-<tr>
-<td><img src="docs/acceptance/screenshots/S8_app_events_afib_rerun.png" alt="Alarm journal"><br><sub><b>Alarm journal</b>: every episode with start, end, duration and rate, acknowledged with initials and a comment.</sub></td>
-<td><img src="docs/acceptance/screenshots/app/dark_dialog_thresholds.png" alt="Threshold dialog"><br><sub><b>Remote thresholds</b>: sent by downlink, confirmed by the device echo, limited to TTN's 10 downlinks per day.</sub></td>
-</tr>
-</table>
 
 ## Results
 
