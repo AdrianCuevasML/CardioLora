@@ -8,7 +8,7 @@ M2 SYRIUS, Avignon Université — course *AMS application IoT et edge computing
 
 <img src="docs/img/hero-ecg.svg" alt="Two MIT-BIH ECG fragments replayed by the simulator: normal sinus rhythm at 78 bpm, atrial fibrillation with the irregular-rhythm alarm" width="100%">
 
-[Acceptance results](docs/acceptance/RESULTS.md) · [Setup guide](docs/SETUP.md)
+[**Running it**](#running-it) · [Acceptance results](docs/acceptance/RESULTS.md) · [Setup guide](docs/SETUP.md)
 
 </div>
 
@@ -103,6 +103,43 @@ sequenceDiagram
     T->>A: echo matches, status "confirmed", 1 of 10 daily downlinks used
 ```
 
+## Running it
+
+1. **Wire** the simulator jack to The Things Uno (tip → A0, sleeve → GND) and the Uno to the Raspberry Pi by USB.
+2. **TTN**: create an application and an OTAA device (EU868); put its AppKey in `firmware/holter/secrets.h` (copy of `secrets.example.h`).
+3. **Flash** `firmware/holter` as an Arduino Leonardo (Arduino IDE or `arduino-cli`).
+4. **Raspberry Pi**: install InfluxDB 1.x (tested with 1.8.10), Mosquitto and Node-RED, then enable the service `raspberry/bridge/holter-bridge.service`.
+5. **Node-RED**: import [`raspberry/node-red/holter-flows.json`](raspberry/node-red/holter-flows.json), enter the TTN API key in the broker node, deploy.
+6. **Play** a signal and open `http://<pi>:1880/ui` and `http://<pi>:1880/holter/app/`.
+
+The full procedure, with a check after each step, is in [`docs/SETUP.md`](docs/SETUP.md). Offline checks need only Python:
+
+```bash
+cd testbench
+python make_test_ecg.py --set signals     # synthetic ECG at known rates
+python detector_sim.py signals            # detected bpm == file bpm; flat file -> signal_lost
+python detector_sim.py signals/mitbih     # alarms expected on the MIT-BIH fragments
+python sim_drive.py play signals/ecg_072bpm.csv --port COM4   # play a file on the simulator
+```
+
+| Documentation | |
+|---|---|
+| [`docs/PROTOCOLS.md`](docs/PROTOCOLS.md) | serial lines, MQTT topics, InfluxDB measurements, LoRa payloads |
+| [`docs/ALARMS.md`](docs/ALARMS.md) | alarm rules v2 and their evaluation |
+| [`docs/REMOTE_UI.md`](docs/REMOTE_UI.md) | physician web app and REST API |
+
+## Repository map
+
+```
+firmware/holter/        The Things Uno firmware: sampling ISR, detector, alarm rules, RN2483 driver
+raspberry/bridge/       USB serial → InfluxDB + MQTT bridge (systemd service on the Pi)
+raspberry/node-red/     flows generated from src/ by build_flows.py, physician app (app/), tests (test/)
+ttn/                    TTN payload formatters and application identifiers
+testbench/              synthetic ECG generator, bit-exact detector replica, dataset evaluation,
+                        simulator driver, ready-to-play signals (signals/, signals/mitbih/)
+docs/                   protocols, alarms, remote UI, setup, acceptance, evaluation
+```
+
 ## Results
 
 ### Acceptance on the real chain
@@ -153,43 +190,6 @@ The Node-RED function code runs in a sandbox, exactly as Node-RED runs it, so th
 | Compliant period | ≥ 2.5 min (3 min ≈ 25 s/day) | computed |
 
 The 60 s period is a demonstration setting. The airtime follows the Semtech formula and matches the `consumed_airtime` reported by TTN ([`RESULTS.md`](docs/acceptance/RESULTS.md)).
-
-## Repository map
-
-```
-firmware/holter/        The Things Uno firmware: sampling ISR, detector, alarm rules, RN2483 driver
-raspberry/bridge/       USB serial → InfluxDB + MQTT bridge (systemd service on the Pi)
-raspberry/node-red/     flows generated from src/ by build_flows.py, physician app (app/), tests (test/)
-ttn/                    TTN payload formatters and application identifiers
-testbench/              synthetic ECG generator, bit-exact detector replica, dataset evaluation,
-                        simulator driver, ready-to-play signals (signals/, signals/mitbih/)
-docs/                   protocols, alarms, remote UI, setup, acceptance, evaluation
-```
-
-## Running it
-
-1. **Wire** the simulator jack to The Things Uno (tip → A0, sleeve → GND) and the Uno to the Raspberry Pi by USB.
-2. **TTN**: create an application and an OTAA device (EU868); put its AppKey in `firmware/holter/secrets.h` (copy of `secrets.example.h`).
-3. **Flash** `firmware/holter` as an Arduino Leonardo (Arduino IDE or `arduino-cli`).
-4. **Raspberry Pi**: install InfluxDB 1.x (tested with 1.8.10), Mosquitto and Node-RED, then enable the service `raspberry/bridge/holter-bridge.service`.
-5. **Node-RED**: import [`raspberry/node-red/holter-flows.json`](raspberry/node-red/holter-flows.json), enter the TTN API key in the broker node, deploy.
-6. **Play** a signal and open `http://<pi>:1880/ui` and `http://<pi>:1880/holter/app/`.
-
-The full procedure, with a check after each step, is in [`docs/SETUP.md`](docs/SETUP.md). Offline checks need only Python:
-
-```bash
-cd testbench
-python make_test_ecg.py --set signals     # synthetic ECG at known rates
-python detector_sim.py signals            # detected bpm == file bpm; flat file -> signal_lost
-python detector_sim.py signals/mitbih     # alarms expected on the MIT-BIH fragments
-python sim_drive.py play signals/ecg_072bpm.csv --port COM4   # play a file on the simulator
-```
-
-| Documentation | |
-|---|---|
-| [`docs/PROTOCOLS.md`](docs/PROTOCOLS.md) | serial lines, MQTT topics, InfluxDB measurements, LoRa payloads |
-| [`docs/ALARMS.md`](docs/ALARMS.md) | alarm rules v2 and their evaluation |
-| [`docs/REMOTE_UI.md`](docs/REMOTE_UI.md) | physician web app and REST API |
 
 ## Limitations
 
