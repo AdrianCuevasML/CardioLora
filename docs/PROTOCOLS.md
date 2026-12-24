@@ -25,7 +25,7 @@ Sampling: 360 Hz (Timer1), 10-bit ADC, 5 V reference → the signal spans ADC 0�
 | `L,<event>[,<info>]` | on event | LoRa modem: `JOINING`, `JOINED`, `JOIN_FAIL`, `TX,<hex>`, `TX_OK`, `TX_FAIL,<reason>`, `RX,<port> <hex>`, `REJOIN`, `ERR,<step>:<reason>` |
 | `I,<text>` | on request | Info, e.g. `I,deveui=0004A30B001E7D95` |
 
-`flags`: bit0 high alarm, bit1 low alarm, bit2 signal lost (flat line or no beat for 3 s).
+`flags`: bit0 high alarm, bit1 low alarm, bit2 signal lost (v1: flat line or no beat for 3 s; v2: flat line only), bit4 irregular rhythm, bit5 pause, bit6 asystole (bits 4–6 from firmware v2, see `ALARMS.md`).
 
 ### Pi → Board
 
@@ -43,7 +43,7 @@ Published by `holter_bridge.py`, consumed by the local Node-RED flow.
 |---|---|---|
 | `holter/ecg` | `{"t": <ms of first sample>, "fs": 360, "v": [adc, …]}` every 100 ms | no |
 | `holter/beat` | `{"t", "bpm", "rr_ms"}` | no |
-| `holter/status` | `{"t", "bpm", "flags", "alarm_high", "alarm_low", "signal_lost", "th_low", "th_high", "joined", "overflow", "lost_batches"}` | yes |
+| `holter/status` | `{"t", "bpm", "flags", "alarm_high", "alarm_low", "signal_lost", "irregular", "pause", "asystole", "th_low", "th_high", "joined", "overflow", "lost_batches"}` | yes |
 | `holter/config` | `{"t", "th_low", "th_high", "source"}` | yes |
 | `holter/lora` | `{"t", "event", "info"}` | yes |
 | `holter/info` | `{"t", "text"}` | yes |
@@ -61,7 +61,7 @@ Published by `holter_bridge.py`, consumed by the local Node-RED flow.
 
 ## 5. LoRaWAN (TTN)
 
-* Device `temp-hum-ceri-aymen-adrian`, OTAA, EU868, class A, ADR on, starts at DR5 (SF7).
+* Application `adrian-aymen-ceri-holter-ecg`, device `adrian-aymen-holter-uno`, OTAA, EU868, class A, ADR on, starts at DR5 (SF7). Keys: [`../ttn/TTN_APP.md`](../ttn/TTN_APP.md).
 * Periodic uplink every 60 s, plus an event uplink (min 15 s gap) when the flags or thresholds change.
 
 ### Uplink — fPort 1, 6 bytes
@@ -71,17 +71,17 @@ Published by `holter_bridge.py`, consumed by the local Node-RED flow.
 | 0 | `bpm_avg` over the period |
 | 1 | `bpm_min` |
 | 2 | `bpm_max` |
-| 3 | flags: bit0 `alarm_high`, bit1 `alarm_low`, bit2 `signal_lost`, bit3 `event` (sent because of a change) |
+| 3 | flags: bit0 `alarm_high`, bit1 `alarm_low`, bit2 `signal_lost`, bit3 `event` (sent because of a change), bit4 `irregular`, bit5 `pause` (latched until reported), bit6 `asystole`, bit7 reserved |
 | 4 | `th_low` currently active |
 | 5 | `th_high` currently active |
 
-Decoded by `ttn/uplink_formatter.js`.
+Decoded by `ttn/uplink_formatter.js` and, independently of the TTN console, by the remote Node-RED tab (`raspberry/node-red/src/remote_uplink.js`). Alarm rules: [`ALARMS.md`](ALARMS.md).
 
 ### Downlink — fPort 2, 2 bytes
 
 `[th_low, th_high]`, applied after the next uplink (class A) and echoed in bytes 4–5 of the following uplink.
 
-MQTT publish to `v3/temp-hum-ceri-c133@ttn/devices/temp-hum-ceri-aymen-adrian/down/push`:
+MQTT publish to `v3/adrian-aymen-ceri-holter-ecg@ttn/devices/adrian-aymen-holter-uno/down/push`:
 ```json
 {"downlinks":[{"f_port":2,"frm_payload":"PGQ=","priority":"NORMAL"}]}
 ```

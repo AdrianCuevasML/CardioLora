@@ -1,0 +1,20 @@
+class         n        high         low signal_lost   irregular       pause    asystole   any medical
+NSR         283          0%          7%          0%          4%          1%          0%           12%
+AFIB        135          4%          1%          0%         83%          1%          0%           86%
+PVC         133          0%          8%          0%         61%          7%          2%           65%
+LBBBB       103          0%          0%          0%          1%          1%          0%            2%
+APB          66          0%          0%          0%         61%          2%          0%           62%
+RBBBB        62          0%         18%          0%          0%          0%          0%           18%
+Bigeminy     55          0%         13%          0%         95%         11%          0%          100%
+PR           45          0%          0%          0%          0%          2%          0%            2%
+WPW          21          0%          0%          0%          0%          0%          0%            0%
+AFL          20         20%          0%          0%         80%          0%          0%          100%
+SVTA         13         31%          0%          0%         62%          0%          0%           69%
+Trigeminy    13          0%         38%          0%         92%          0%          0%          100%
+Fusion       11          0%          0%          0%         18%          0%          0%           18%
+VT           10         10%          0%          0%        100%          0%          0%          100%
+IVR          10          0%         10%          0%         10%         10%         10%           20%
+VFL          10         80%         10%          0%         80%         60%         10%          100%
+SDHB         10          0%        100%          0%          0%          0%          0%          100%
+
+1000 fragments, 60 s each (alarms counted after 15 s); cell = share of fragments that raised the alarm at least once

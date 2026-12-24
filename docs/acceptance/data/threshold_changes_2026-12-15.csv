@@ -1,0 +1,5 @@
+name,time,by,high,low,patient_id,reason,status
+threshold_change,2026-12-15T15:02:47.323Z,AC,100,60,P-001,Acceptance test S5,sent
+threshold_change,2026-12-15T15:02:57.614Z,AC,100,60,P-001,,confirmed
+threshold_change,2026-12-15T15:05:06.876Z,AC,120,50,P-001,Restore defaults after S5,sent
+threshold_change,2026-12-15T15:05:20.541Z,AC,120,50,P-001,,confirmed
