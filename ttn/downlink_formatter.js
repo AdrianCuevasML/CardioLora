@@ -1,5 +1,5 @@
 // TTN (The Things Stack v3) downlink payload formatter - Holter ECG.
-// Console: application temp-hum-ceri-c133 > Payload formatters > Downlink >
+// Console: application adrian-aymen-ceri-holter-ecg > Payload formatters > Downlink >
 // Custom Javascript formatter. Lets you schedule {"th_low":60,"th_high":100}
 // from the console. The Node-RED server sends raw frm_payload, so it does not
 // depend on this formatter.

@@ -1,7 +1,22 @@
-# LoRaWAN keys - copy firmware/holter/secrets.example.h to secrets.h
-firmware/holter/secrets.h
 __pycache__/
 *.pyc
 .venv/
 # Node-RED credentials are never exported in flows; keep any local copies out
 *_cred.json
+# LaTeX build output
+.build/
+
+# Internal documents (private repository only)
+/docs/report/
+/docs/PLAN.md
+
+# Course material (local only, not redistributed)
+/reference/
+/docs/reference/
+/raspberry/node-red/backup/
+
+# Secrets (never commit): LoRa AppKey, TTN API keys
+firmware/holter/secrets.h
+raspberry/node-red/secrets.local.json
+*.local.md
+*.local.json
