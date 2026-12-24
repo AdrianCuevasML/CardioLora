@@ -1,0 +1,29 @@
+<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+  <label>From <input type="datetime-local" step="1" ng-model="start"></label>
+  <label>To <input type="datetime-local" step="1" ng-model="end"></label>
+  <md-button class="md-raised md-primary" ng-click="load()">Load</md-button>
+  <md-button class="md-raised" ng-click="quick(3600)">Last 1 h</md-button>
+  <md-button class="md-raised" ng-click="quick(86400)">Last 24 h</md-button>
+  <md-button class="md-raised" ng-click="quick(604800)">Last 7 days</md-button>
+  <span style="font-size:14px">{{info}}</span>
+</div>
+<script>
+(function (scope) {
+  function rounded(d) { d.setMilliseconds(0); return d; }
+  scope.end = rounded(new Date());
+  scope.start = rounded(new Date(Date.now() - 3600000));
+  scope.load = function () {
+    if (!scope.start || !scope.end) { scope.info = 'Invalid dates'; return; }
+    scope.info = 'Loading...';
+    scope.send({ payload: { start: scope.start.toISOString(), end: scope.end.toISOString() } });
+  };
+  scope.quick = function (s) {
+    scope.end = rounded(new Date());
+    scope.start = rounded(new Date(Date.now() - s * 1000));
+    scope.load();
+  };
+  scope.$watch('msg', function (msg) {
+    if (msg && typeof msg.payload === 'string') scope.info = msg.payload;
+  });
+})(scope);
+</script>

@@ -1,0 +1,57 @@
+<div>
+  <canvas id="hl-live" width="1200" height="300" style="width:100%;height:300px;background:#0b1a12;border-radius:6px"></canvas>
+  <div style="display:flex;justify-content:space-between;margin-top:6px;font-size:15px">
+    <span>Raw sample: <b>{{raw}}</b> ADC &nbsp;(<b>{{mv}}</b> mV)</span>
+    <span>{{rate}} samples/s received</span>
+  </div>
+</div>
+<script>
+(function (scope) {
+  var FS = 360, SECONDS = 6, N = FS * SECONDS, GAP = Math.round(FS * 0.15);
+  var buf = new Float32Array(N).fill(NaN), pos = 0, count = 0, t0 = Date.now();
+
+  function draw() {
+    var canvas = document.getElementById('hl-live');
+    if (!canvas) return;
+    var ctx = canvas.getContext('2d'), w = canvas.width, h = canvas.height, i;
+    ctx.fillStyle = '#0b1a12';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#173a26';
+    ctx.lineWidth = 1;
+    for (i = 0; i <= SECONDS * 5; i++) {          // 200 ms grid, like ECG paper
+      var gx = i * w / (SECONDS * 5);
+      ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, h); ctx.stroke();
+    }
+    var lo = Infinity, hi = -Infinity;
+    for (i = 0; i < N; i++) {
+      if (!isNaN(buf[i])) { lo = Math.min(lo, buf[i]); hi = Math.max(hi, buf[i]); }
+    }
+    if (lo === Infinity) return;
+    var pad = Math.max(10, (hi - lo) * 0.1);
+    lo -= pad; hi += pad;
+    ctx.strokeStyle = '#39ff7a';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    var drawing = false;
+    for (i = 0; i < N; i++) {
+      var ahead = (i - pos + N) % N;              // blank just ahead of the cursor
+      if (isNaN(buf[i]) || ahead < GAP) { drawing = false; continue; }
+      var x = i * w / N, y = h - (buf[i] - lo) / (hi - lo) * h;
+      if (drawing) ctx.lineTo(x, y); else { ctx.moveTo(x, y); drawing = true; }
+    }
+    ctx.stroke();
+  }
+
+  scope.$watch('msg', function (msg) {
+    if (!msg || !msg.payload || !msg.payload.v) return;
+    var v = msg.payload.v;
+    for (var i = 0; i < v.length; i++) { buf[pos] = v[i]; pos = (pos + 1) % N; }
+    count += v.length;
+    scope.raw = v[v.length - 1];
+    scope.mv = Math.round(scope.raw * 5000 / 1023);
+    var elapsed = (Date.now() - t0) / 1000;
+    if (elapsed >= 2) { scope.rate = Math.round(count / elapsed); count = 0; t0 = Date.now(); }
+    draw();
+  });
+})(scope);
+</script>

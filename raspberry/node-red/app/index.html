@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Holter Monitor</title>
+  <link rel="stylesheet" href="app.css">
+  <script src="charts.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="topbar">
+    <div class="brand">
+      <svg viewBox="0 0 24 24" aria-hidden="true" class="brand-icon"><path d="M2 12h4l2-5 4 10 2-5h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>
+      <span>Holter Monitor</span>
+      <span class="brand-sub">remote supervision</span>
+    </div>
+    <nav aria-label="Sections">
+      <a href="#/overview" data-nav="overview">Overview</a>
+      <a href="#/events" data-nav="events">Events <span class="count" id="nav-unack" hidden></span></a>
+      <a href="#/review" data-nav="review">Review</a>
+      <a href="#/patients" data-nav="patients">Patients</a>
+      <a href="#/audit" data-nav="audit">Audit</a>
+    </nav>
+    <div class="clock" id="clock" aria-label="Current time"></div>
+  </header>
+
+  <p class="edu-notice" role="note">Educational prototype - not a medical device, not for diagnosis</p>
+  <section class="banner" aria-label="Monitoring status">
+    <div class="banner-patient" id="banner-patient">No monitoring session</div>
+    <div class="chip" id="conn" role="status">—</div>
+    <div class="alarm-banner" id="alarm-banner" role="status" aria-live="polite">—</div>
+  </section>
+
+  <main id="main" tabindex="-1">
+    <!-- Overview -->
+    <section data-view="overview" class="view">
+      <div class="grid">
+        <article class="card">
+          <h2>Heart rate</h2>
+          <div class="big"><span id="ov-bpm">—</span> <span class="unit">bpm</span></div>
+          <p class="muted" id="ov-bpm-range">—</p>
+          <p class="muted small" id="ov-bpm-time"></p>
+        </article>
+        <article class="card">
+          <h2>Active alarms</h2>
+          <ul class="alarm-list" id="ov-alarms"></ul>
+          <p class="small"><a href="#/events" id="ov-unack-link"></a></p>
+        </article>
+        <article class="card">
+          <h2>Alarm thresholds</h2>
+          <p><span class="label">Active on device</span> <strong id="ov-th">—</strong></p>
+          <p class="small" id="ov-th-pending"></p>
+          <button type="button" class="btn" id="btn-th">Change thresholds…</button>
+          <p class="muted small" id="ov-th-quota"></p>
+        </article>
+        <article class="card">
+          <h2>LoRa link</h2>
+          <dl class="kv">
+            <dt>RSSI</dt><dd id="ov-rssi">—</dd>
+            <dt>SNR</dt><dd id="ov-snr">—</dd>
+            <dt>Spreading factor</dt><dd id="ov-sf">—</dd>
+            <dt>Frame counter</dt><dd id="ov-fcnt">—</dd>
+          </dl>
+        </article>
+      </div>
+      <article class="card wide">
+        <div class="card-head">
+          <h2>Heart rate, last 6 hours</h2>
+          <p class="muted small">mean per uplink (line), min–max (band), thresholds (dashed), alarms (shaded)</p>
+        </div>
+        <div class="chart" id="ov-chart" role="img" aria-label="Heart rate over the last 6 hours"></div>
+      </article>
+    </section>
+
+    <!-- Events -->
+    <section data-view="events" class="view" hidden>
+      <article class="card wide">
+        <div class="card-head">
+          <h2>Alarm journal</h2>
+          <label class="inline"><input type="checkbox" id="ev-unack-only"> Unacknowledged only</label>
+        </div>
+        <div class="table-wrap">
+          <table class="table" id="ev-table">
+            <thead><tr><th scope="col">Alarm</th><th scope="col">Start</th><th scope="col">End</th><th scope="col">Duration</th><th scope="col">bpm start → end</th><th scope="col">Acknowledgement</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <p class="muted small" id="ev-empty" hidden>No alarm episode recorded for this patient.</p>
+      </article>
+      <article class="card wide" id="notes-card">
+        <h2>Clinical notes</h2>
+        <form id="note-form" class="form-row">
+          <label class="grow">Note <textarea id="note-text" rows="2" maxlength="1000" required></textarea></label>
+          <label>Initials <input id="note-by" class="initials" maxlength="4" pattern="[A-Za-z]{2,4}" required autocomplete="off"></label>
+          <button class="btn primary" type="submit">Add note</button>
+        </form>
+        <ul class="notes" id="notes-list"></ul>
+      </article>
+    </section>
+
+    <!-- Review -->
+    <section data-view="review" class="view" hidden>
+      <article class="card wide">
+        <h2>Review a period</h2>
+        <form id="rv-form" class="form-row">
+          <label>Patient <select id="rv-patient"></select></label>
+          <label>From <input type="datetime-local" id="rv-start" step="60" required></label>
+          <label>To <input type="datetime-local" id="rv-end" step="60" required></label>
+          <button class="btn primary" type="submit">Load</button>
+          <div class="presets" role="group" aria-label="Quick periods">
+            <button type="button" class="btn ghost" data-preset="6">6 h</button>
+            <button type="button" class="btn ghost" data-preset="24">24 h</button>
+            <button type="button" class="btn ghost" data-preset="168">7 days</button>
+          </div>
+        </form>
+        <p class="error" id="rv-error" role="alert" hidden></p>
+      </article>
+      <div class="grid" id="rv-tiles"></div>
+      <article class="card wide">
+        <div class="card-head"><h2>Heart rate over the period</h2><button type="button" class="btn" id="rv-csv" disabled>Export CSV</button></div>
+        <div class="chart" id="rv-chart-bpm" role="img" aria-label="Heart rate over the selected period"></div>
+      </article>
+      <article class="card wide">
+        <h2>Episodes in the period</h2>
+        <ul class="alarm-list" id="rv-episodes"></ul>
+      </article>
+      <article class="card wide">
+        <h2>LoRa link over the period</h2>
+        <div class="chart small-chart" id="rv-chart-link" role="img" aria-label="RSSI and SNR over the selected period"></div>
+      </article>
+    </section>
+
+    <!-- Patients -->
+    <section data-view="patients" class="view" hidden>
+      <article class="card wide">
+        <div class="card-head">
+          <h2>Patients</h2>
+          <button type="button" class="btn primary" id="btn-new-patient">New patient…</button>
+        </div>
+        <p class="muted small">Patients are identified by a pseudonym only. The link to the real identity is kept by the physician, outside this system.</p>
+        <div class="table-wrap">
+          <table class="table" id="pt-table">
+            <thead><tr><th scope="col">ID</th><th scope="col">Born</th><th scope="col">Sex</th><th scope="col">Reason for monitoring</th><th scope="col">Physician</th><th scope="col">Monitoring</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <p class="muted small" id="pt-empty" hidden>No patient yet.</p>
+      </article>
+    </section>
+
+    <!-- Audit -->
+    <section data-view="audit" class="view" hidden>
+      <article class="card wide">
+        <h2>Audit trail</h2>
+        <p class="muted small">Every action that changes data or the device, with the initials of the person who did it.</p>
+        <div class="table-wrap">
+          <table class="table" id="au-table">
+            <thead><tr><th scope="col">Time</th><th scope="col">Action</th><th scope="col">By</th><th scope="col">Patient</th><th scope="col">Detail</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </article>
+    </section>
+  </main>
+
+  <!-- Dialogs -->
+  <dialog id="dlg-th" aria-labelledby="dlg-th-title">
+    <form method="dialog" id="th-form">
+      <h2 id="dlg-th-title">Change alarm thresholds</h2>
+      <p class="muted small">Sent by LoRa downlink. The device applies it after its next uplink and confirms it in the one after (about 1–2 min). TTN allows 10 downlinks per day.</p>
+      <div class="form-grid">
+        <label>Low (bpm) <input type="number" id="th-low" min="20" max="249" required></label>
+        <label>High (bpm) <input type="number" id="th-high" min="21" max="250" required></label>
+        <label class="span2">Reason <input id="th-reason" maxlength="200" required placeholder="e.g. beta-blocker started, resting rate 55"></label>
+        <label>Initials <input id="th-by" class="initials" maxlength="4" pattern="[A-Za-z]{2,4}" required autocomplete="off"></label>
+      </div>
+      <p class="confirm" id="th-confirm" aria-live="polite"></p>
+      <p class="error" id="th-error" role="alert" hidden></p>
+      <div class="dlg-actions">
+        <button type="button" class="btn ghost" data-close>Cancel</button>
+        <button type="submit" class="btn primary" id="th-submit">Send to device</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-ack" aria-labelledby="dlg-ack-title">
+    <form method="dialog" id="ack-form">
+      <h2 id="dlg-ack-title">Acknowledge alarm</h2>
+      <p id="ack-what"></p>
+      <div class="form-grid">
+        <label class="span2">Comment (action taken) <input id="ack-comment" maxlength="300" placeholder="e.g. patient called, symptom-free"></label>
+        <label>Initials <input id="ack-by" class="initials" maxlength="4" pattern="[A-Za-z]{2,4}" required autocomplete="off"></label>
+      </div>
+      <p class="error" id="ack-error" role="alert" hidden></p>
+      <div class="dlg-actions">
+        <button type="button" class="btn ghost" data-close>Cancel</button>
+        <button type="submit" class="btn primary">Acknowledge</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-patient" aria-labelledby="dlg-patient-title">
+    <form method="dialog" id="pt-form">
+      <h2 id="dlg-patient-title">Patient record</h2>
+      <div class="form-grid">
+        <label>Year of birth <input type="number" id="pt-year" min="1900" required></label>
+        <label>Sex <select id="pt-sex" required><option value="">—</option><option value="F">F</option><option value="M">M</option><option value="X">X</option></select></label>
+        <label class="span2">Reason for monitoring <input id="pt-reason" maxlength="200" required placeholder="e.g. palpitations, suspected AF"></label>
+        <label class="span2">Treatment / relevant history <input id="pt-treatment" maxlength="300"></label>
+        <label class="span2">Referring physician <input id="pt-physician" maxlength="80"></label>
+        <label>Initials <input id="pt-by" class="initials" maxlength="4" pattern="[A-Za-z]{2,4}" required autocomplete="off"></label>
+      </div>
+      <p class="muted small">Do not enter names, addresses or social-security numbers.</p>
+      <p class="error" id="pt-error" role="alert" hidden></p>
+      <div class="dlg-actions">
+        <button type="button" class="btn ghost" data-close>Cancel</button>
+        <button type="submit" class="btn primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-confirm" aria-labelledby="dlg-confirm-title">
+    <form method="dialog" id="cf-form">
+      <h2 id="dlg-confirm-title">Confirm</h2>
+      <p id="cf-text"></p>
+      <div class="form-grid">
+        <label id="cf-type-label" class="span2" hidden>Type <strong id="cf-expected"></strong> to confirm <input id="cf-type" autocomplete="off"></label>
+        <label>Initials <input id="cf-by" class="initials" maxlength="4" pattern="[A-Za-z]{2,4}" required autocomplete="off"></label>
+      </div>
+      <p class="error" id="cf-error" role="alert" hidden></p>
+      <div class="dlg-actions">
+        <button type="button" class="btn ghost" data-close>Cancel</button>
+        <button type="submit" class="btn primary" id="cf-submit">Confirm</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

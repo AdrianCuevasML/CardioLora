@@ -1,0 +1,419 @@
+#!/usr/bin/env python3
+"""Build holter-flows.json (Node-RED import file) from src/*.js and src/*.html.
+
+Two tabs: "Holter local" (data from the USB bridge via local Mosquitto, InfluxDB
+"holter") and "Holter remote" (data that went through TTN, InfluxDB
+"holter_remote"). Requires node-red-dashboard (v1) and node-red-contrib-influxdb.
+
+Usage:
+    python build_flows.py                      -> holter-flows.json, without credentials (tracked)
+    python build_flows.py --with-credentials   -> holter-flows.local.json with the TTN broker credentials
+                                                  (git-ignored; for a first import on a new Node-RED)
+"""
+import json
+import os
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).parent
+SRC = HERE / "src"
+
+TTN_APP = "adrian-aymen-ceri-holter-ecg"
+TTN_DEV = "adrian-aymen-holter-uno"
+TTN_USER = f"{TTN_APP}@ttn"
+# TTN API key, only with --with-credentials: environment variable TTN_API_KEY, or secrets.local.json next
+# to this file (git-ignored). Without it the broker node has no credentials; a merge deploy (deploy.py)
+# keeps the credentials already stored by Node-RED on the Pi.
+WITH_CREDENTIALS = "--with-credentials" in sys.argv
+_SECRETS = HERE / "secrets.local.json"
+TTN_KEY = None
+if WITH_CREDENTIALS:
+    TTN_KEY = os.environ.get("TTN_API_KEY") or (
+        json.loads(_SECRETS.read_text(encoding="utf-8")).get("ttn_api_key") if _SECRETS.exists() else None)
+    if not TTN_KEY:
+        sys.exit("--with-credentials: set TTN_API_KEY or create secrets.local.json")
+TOPIC_UP = f"v3/{TTN_USER}/devices/{TTN_DEV}/up"
+TOPIC_DOWN = f"v3/{TTN_USER}/devices/{TTN_DEV}/down/push"
+
+nodes = []
+
+
+def src(name):
+    return (SRC / name).read_text(encoding="utf-8")
+
+
+def with_alarms(name):
+    """Function code with the shared alarm module (src/alarms.js) prepended."""
+    return src("alarms.js") + "\n" + src(name)
+
+
+def add(node):
+    nodes.append(node)
+    return node["id"]
+
+
+def pos(col, row):
+    return {"x": 160 + col * 250, "y": 60 + row * 50}
+
+
+# ------------------------------------------------------------- config nodes
+add({"id": "hl_broker_local", "type": "mqtt-broker", "name": "Mosquitto (holter bridge)", "broker": "localhost",
+     "port": "1883", "clientid": "", "autoConnect": True, "usetls": False, "protocolVersion": "4", "keepalive": "60",
+     "cleansession": True, "autoUnsubscribe": True, "birthTopic": "", "birthQos": "0", "birthPayload": "",
+     "closeTopic": "", "closeQos": "0", "closePayload": "", "willTopic": "", "willQos": "0", "willPayload": ""})
+add({"id": "hl_broker_ttn", "type": "mqtt-broker", "name": f"TTN {TTN_APP}", "broker": "eu1.cloud.thethings.network",
+     "port": "1883", "clientid": "", "autoConnect": True, "usetls": False, "protocolVersion": "4", "keepalive": "60",
+     "cleansession": True, "autoUnsubscribe": True, "birthTopic": "", "birthQos": "0", "birthPayload": "",
+     "closeTopic": "", "closeQos": "0", "closePayload": "", "willTopic": "", "willQos": "0", "willPayload": "",
+     **({"credentials": {"user": TTN_USER, "password": TTN_KEY}} if TTN_KEY else {})})
+for nid, db in (("hl_influx_local", "holter"), ("hl_influx_remote", "holter_remote")):
+    add({"id": nid, "type": "influxdb", "hostname": "127.0.0.1", "port": "8086", "protocol": "http", "database": db,
+         "name": db, "usetls": False, "tls": "", "influxdbVersion": "1.x", "url": "http://localhost:8086",
+         "timeout": "10", "rejectUnauthorized": True})
+
+add({"id": "hl_ui_tab_local", "type": "ui_tab", "name": "Holter local", "icon": "favorite", "order": 1,
+     "disabled": False, "hidden": False})
+add({"id": "hl_ui_tab_remote", "type": "ui_tab", "name": "Holter remote (TTN)", "icon": "cloud", "order": 2,
+     "disabled": False, "hidden": False})
+
+
+def group(gid, name, tab, order, width):
+    return add({"id": gid, "type": "ui_group", "name": name, "tab": tab, "order": order, "disp": True,
+                "width": str(width), "collapse": False, "className": ""})
+
+
+G_LIVE = group("hl_g_live", "Live ECG", "hl_ui_tab_local", 1, 12)
+G_HR = group("hl_g_hr", "Heart rate", "hl_ui_tab_local", 2, 6)
+G_LORA = group("hl_g_lora", "LoRa link", "hl_ui_tab_local", 3, 6)
+G_SET = group("hl_g_set", "Local settings", "hl_ui_tab_local", 4, 6)
+G_HIST = group("hl_g_hist", "History (local recording)", "hl_ui_tab_local", 5, 12)
+G_RHR = group("hl_g_rhr", "Heart rate (via TTN)", "hl_ui_tab_remote", 1, 6)
+G_RLORA = group("hl_g_rlora", "LoRa link", "hl_ui_tab_remote", 2, 6)
+G_RTH = group("hl_g_rth", "Alarm thresholds (downlink)", "hl_ui_tab_remote", 3, 6)
+G_RHIST = group("hl_g_rhist", "History (TTN uplinks)", "hl_ui_tab_remote", 4, 12)
+
+TAB_L = add({"id": "hl_tab_local", "type": "tab", "label": "Holter local", "disabled": False,
+             "info": "Data from The Things Uno over USB, through raspberry/bridge/holter_bridge.py (local Mosquitto "
+                     "holter/*, InfluxDB 'holter'). Dashboard: /ui. Generated by raspberry/node-red/build_flows.py."})
+TAB_R = add({"id": "hl_tab_remote", "type": "tab", "label": "Holter remote (TTN)", "disabled": False,
+             "info": "Data that went through LoRaWAN / TTN (MQTT), stored in InfluxDB 'holter_remote'. Thresholds are "
+                     "sent as downlinks. Generated by raspberry/node-red/build_flows.py."})
+
+
+# ---------------------------------------------------------------- helpers
+def mqtt_in(nid, z, name, topic, broker, at, wires):
+    return add({"id": nid, "type": "mqtt in", "z": z, "name": name, "topic": topic, "qos": "0", "datatype": "json",
+                "broker": broker, "nl": False, "rap": True, "rh": 0, "inputs": 0, **at, "wires": [wires]})
+
+
+def mqtt_out(nid, z, name, topic, broker, at):
+    return add({"id": nid, "type": "mqtt out", "z": z, "name": name, "topic": topic, "qos": "0", "retain": "false",
+                "respTopic": "", "contentType": "", "userProps": "", "correl": "", "expiry": "", "broker": broker,
+                **at, "wires": []})
+
+
+def func(nid, z, name, code, at, wires):
+    return add({"id": nid, "type": "function", "z": z, "name": name, "func": code, "outputs": len(wires),
+                "timeout": 0, "noerr": 0, "initialize": "", "finalize": "", "libs": [], **at, "wires": wires})
+
+
+def text(nid, z, g, order, label, at, width=0):
+    return add({"id": nid, "type": "ui_text", "z": z, "group": g, "order": order, "width": width, "height": 0,
+                "name": label, "label": label, "format": "{{msg.payload}}", "layout": "row-spread", "className": "",
+                "style": False, "font": "", "fontSize": "", "color": "#000000", **at, "wires": []})
+
+
+def gauge(nid, z, g, order, title, at, width=0, height=0):
+    return add({"id": nid, "type": "ui_gauge", "z": z, "name": title, "group": g, "order": order, "width": width,
+                "height": height, "gtype": "gage", "title": title, "label": "bpm", "format": "{{value}}", "min": 30,
+                "max": 200, "colors": ["#2196f3", "#00b500", "#ca3838"], "seg1": "50", "seg2": "120", "diff": False,
+                "className": "", **at, "wires": []})
+
+
+def chart(nid, z, g, order, label, at, minutes, xformat="HH:mm:ss", height=0):
+    return add({"id": nid, "type": "ui_chart", "z": z, "name": label, "group": g, "order": order, "width": 0,
+                "height": height, "label": label, "chartType": "line", "legend": "true", "xformat": xformat,
+                "interpolate": "linear", "nodata": "no data yet", "dot": False, "ymin": "", "ymax": "",
+                "removeOlder": str(minutes), "removeOlderPoints": "", "removeOlderUnit": "60", "cutout": 0,
+                "useOneColor": False, "useUTC": False,
+                "colors": ["#1f77b4", "#2ca02c", "#d62728", "#ff7f0e", "#9467bd", "#8c564b", "#e377c2", "#7f7f7f",
+                           "#bcbd22"],
+                "outputs": 1, "useDifferentColor": False, "className": "", **at, "wires": [[]]})
+
+
+def template(nid, z, g, order, name, html, at, width, height, wires):
+    return add({"id": nid, "type": "ui_template", "z": z, "group": g, "name": name, "order": order, "width": width,
+                "height": height, "format": html, "storeOutMessages": True, "fwdInMessages": False,
+                "resendOnRefresh": True, "templateScope": "local", "className": "", **at, "wires": [wires]})
+
+
+def numeric(nid, z, g, order, label, topic, default_min, at, wires):
+    return add({"id": nid, "type": "ui_numeric", "z": z, "name": label, "label": label, "tooltip": "", "group": g,
+                "order": order, "width": 0, "height": 0, "wrap": False, "passthru": True, "topic": topic,
+                "topicType": "str", "format": "{{value}}", "min": default_min, "max": 250, "step": 1,
+                "className": "", **at, "wires": [wires]})
+
+
+def button(nid, z, g, order, label, at, wires):
+    return add({"id": nid, "type": "ui_button", "z": z, "name": label, "group": g, "order": order, "width": 0,
+                "height": 0, "passthru": False, "label": label, "tooltip": "", "color": "", "bgcolor": "",
+                "className": "", "icon": "", "payload": "", "payloadType": "str", "topic": "", "topicType": "str",
+                **at, "wires": [wires]})
+
+
+def influx_in(nid, z, cfg, name, at, wires):
+    return add({"id": nid, "type": "influxdb in", "z": z, "influxdb": cfg, "name": name, "query": "",
+                "rawOutput": False, "precision": "", "retentionPolicy": "", "org": "organisation", **at,
+                "wires": [wires]})
+
+
+STORE_TH = ("flow.set(msg.topic === 'low' ? 'reqLow' : 'reqHigh', Number(msg.payload));\nreturn null;")
+INIT_TH = """// fill the threshold inputs once with the values active on the device
+if (context.get('done')) return null;
+const p = msg.payload || {};
+let d = (p.uplink_message && p.uplink_message.decoded_payload) || p;
+if (typeof d.th_low !== 'number' && p.uplink_message) {   // raw bytes 4-5 if TTN did not decode
+    const b = Buffer.from(p.uplink_message.frm_payload || '', 'base64');
+    if (b.length === 6) d = { th_low: b[4], th_high: b[5] };
+}
+if (typeof d.th_low !== 'number') return null;
+context.set('done', true);
+flow.set('reqLow', d.th_low); flow.set('reqHigh', d.th_high);
+return [{ topic: 'low', payload: d.th_low }, { topic: 'high', payload: d.th_high }];"""
+
+NOTICE = "Educational prototype - not a medical device, not for diagnosis"
+
+# ================================================================ LOCAL TAB
+z = TAB_L
+# site-wide footer on every dashboard tab (global template: no group, layout unchanged)
+add({"id": "hl_l_notice", "type": "ui_template", "z": z, "group": "", "name": "Educational-use notice",
+     "order": 0, "width": 0, "height": 0, "format": src("notice.html").replace("{{NOTICE}}", NOTICE),
+     "storeOutMessages": False, "fwdInMessages": False, "resendOnRefresh": False, "templateScope": "global",
+     "className": "", **pos(4, 0), "wires": [[]]})
+mqtt_in("hl_l_in_ecg", z, "holter/ecg", "holter/ecg", "hl_broker_local", pos(0, 0), ["hl_l_live"])
+template("hl_l_live", z, G_LIVE, 1, "Live ECG", src("live_ecg.html"), pos(1, 0), 12, 7, [])
+
+mqtt_in("hl_l_in_status", z, "holter/status", "holter/status", "hl_broker_local", pos(0, 2),
+        ["hl_l_status", "hl_l_init_th"])
+func("hl_l_status", z, "status -> widgets", with_alarms("local_status.js"), pos(1, 2),
+     [["hl_l_gauge"], ["hl_l_alarm"], ["hl_l_th"], ["hl_l_join"], ["hl_l_quality"]])
+gauge("hl_l_gauge", z, G_HR, 1, "Heart rate", pos(2, 1), 6, 3)
+text("hl_l_alarm", z, G_HR, 2, "Alarm", pos(2, 2))
+text("hl_l_th", z, G_HR, 3, "Thresholds", pos(2, 3))
+text("hl_l_join", z, G_LORA, 1, "LoRaWAN", pos(2, 4))
+text("hl_l_quality", z, G_LIVE, 2, "Data quality", pos(2, 5))
+
+mqtt_in("hl_l_in_beat", z, "holter/beat", "holter/beat", "hl_broker_local", pos(0, 7), ["hl_l_beat"])
+func("hl_l_beat", z, "beat -> chart", "msg.topic = 'bpm';\nmsg.payload = msg.payload.bpm;\nreturn msg;", pos(1, 7),
+     [["hl_l_chart_bpm"]])
+chart("hl_l_chart_bpm", z, G_HR, 4, "Heart rate, last 10 min", pos(2, 7), 10, "HH:mm:ss", 3)
+
+mqtt_in("hl_l_in_lora", z, "holter/lora", "holter/lora", "hl_broker_local", pos(0, 8), ["hl_l_lora"])
+func("hl_l_lora", z, "modem event -> text",
+     "const d = msg.payload;\nmsg.payload = `${d.event}${d.info ? ' ' + d.info : ''} (${new Date(d.t).toLocaleTimeString()})`;\nreturn msg;",
+     pos(1, 8), [["hl_l_modem"]])
+text("hl_l_modem", z, G_LORA, 2, "Modem", pos(2, 8))
+
+mqtt_in("hl_l_in_ttn", z, "TTN uplink", TOPIC_UP, "hl_broker_ttn", pos(0, 10), ["hl_l_link"])
+func("hl_l_link", z, "uplink -> link quality", src("ttn_link.js"), pos(1, 10),
+     [["hl_l_rssi"], ["hl_l_snr"], ["hl_l_linkinfo"], ["hl_l_chart_link"]])
+text("hl_l_rssi", z, G_LORA, 3, "RSSI", pos(2, 9))
+text("hl_l_snr", z, G_LORA, 4, "SNR", pos(2, 10))
+text("hl_l_linkinfo", z, G_LORA, 5, "Last uplink", pos(2, 11))
+chart("hl_l_chart_link", z, G_LORA, 6, "RSSI / SNR", pos(2, 12), 120)
+
+func("hl_l_init_th", z, "init threshold inputs", INIT_TH, pos(1, 14), [["hl_l_num_low"], ["hl_l_num_high"]])
+numeric("hl_l_num_low", z, G_SET, 1, "Low threshold (bpm)", "low", 20, pos(2, 14), ["hl_l_store"])
+numeric("hl_l_num_high", z, G_SET, 2, "High threshold (bpm)", "high", 21, pos(2, 15), ["hl_l_store"])
+func("hl_l_store", z, "store requested", STORE_TH, pos(3, 14), [])
+button("hl_l_btn_apply", z, G_SET, 3, "Apply on device (USB)", pos(1, 16), ["hl_l_cmd_th"])
+func("hl_l_cmd_th", z, "thresholds command",
+     "const low = flow.get('reqLow') ?? 50, high = flow.get('reqHigh') ?? 120;\n"
+     "msg.payload = { cmd: 'thresholds', low, high };\nreturn msg;", pos(2, 16), [["hl_l_out_cmd"]])
+button("hl_l_btn_uplink", z, G_SET, 4, "Send LoRa uplink now", pos(1, 17), ["hl_l_cmd_up"])
+func("hl_l_cmd_up", z, "uplink command", "msg.payload = { cmd: 'uplink' };\nreturn msg;", pos(2, 17),
+     [["hl_l_out_cmd"]])
+mqtt_out("hl_l_out_cmd", z, "holter/cmd", "holter/cmd", "hl_broker_local", pos(3, 16))
+
+template("hl_l_hist", z, G_HIST, 1, "ECG history", src("history_ecg.html"), pos(0, 19), 12, 8, ["hl_l_hq"])
+func("hl_l_hq", z, "build queries", src("local_history_query.js"), pos(1, 19), [["hl_l_influx"], ["hl_l_hist"]])
+influx_in("hl_l_influx", z, "hl_influx_local", "query holter", pos(2, 19), ["hl_l_hf"])
+func("hl_l_hf", z, "format results", src("local_history_format.js"), pos(3, 19), [["hl_l_hist"], ["hl_l_chart_hbpm"]])
+chart("hl_l_chart_hbpm", z, G_HIST, 2, "Heart rate over the period", pos(4, 20), 1440, "HH:mm:ss", 5)
+
+# =============================================================== REMOTE TAB
+z = TAB_R
+add({"id": "hl_r_boot", "type": "inject", "z": z, "name": "on start", "props": [{"p": "payload"}], "repeat": "",
+     "crontab": "", "once": True, "onceDelay": "3", "topic": "", "payload": "", "payloadType": "date", **pos(0, 0),
+     "wires": [["hl_r_createdb"]]})
+add({"id": "hl_r_createdb", "type": "http request", "z": z, "name": "CREATE DATABASE holter_remote", "method": "POST",
+     "ret": "txt", "paytoqs": "ignore",
+     "url": "http://127.0.0.1:8086/query?q=CREATE%20DATABASE%20%22holter_remote%22",
+     "tls": "", "persist": False, "proxy": "", "insecureHTTPParser": False, "authType": "", "senderr": False,
+     "headers": [], **pos(1, 0), "wires": [["hl_r_dbg_db"]]})
+add({"id": "hl_r_dbg_db", "type": "debug", "z": z, "name": "db created", "active": False, "tosidebar": True,
+     "console": False, "tostatus": True, "complete": "statusCode", "targetType": "msg", "statusVal": "statusCode",
+     "statusType": "msg", **pos(2, 0), "wires": []})
+
+mqtt_in("hl_r_in_ttn", z, "TTN uplink", TOPIC_UP, "hl_broker_ttn", pos(0, 3),
+        ["hl_r_uplink", "hl_r_link", "hl_r_init_th"])
+func("hl_r_uplink", z, "uplink -> dashboard + db", with_alarms("remote_uplink.js"), pos(1, 3),
+     [["hl_a_records"],["hl_r_gauge"], ["hl_r_chart_bpm"], ["hl_r_alarm"], ["hl_r_devth"], ["hl_r_last"]])
+add({"id": "hl_r_influx_out", "type": "influxdb out", "z": z, "influxdb": "hl_influx_remote", "name": "uplink",
+     "measurement": "uplink", "precision": "", "retentionPolicy": "", "database": "database",
+     "precisionV18FluxV20": "ms", "retentionPolicyV18Flux": "", "org": "organisation", "bucket": "bucket",
+     **pos(3, 1), "wires": []})
+gauge("hl_r_gauge", z, G_RHR, 1, "Heart rate (avg)", pos(2, 2))
+chart("hl_r_chart_bpm", z, G_RHR, 4, "Heart rate, last 6 h", pos(2, 3), 360, "HH:mm")
+text("hl_r_alarm", z, G_RHR, 2, "Alarm", pos(2, 4))
+text("hl_r_devth", z, G_RTH, 1, "Active on device", pos(2, 5))
+text("hl_r_last", z, G_RHR, 3, "Last uplink", pos(2, 6))
+
+func("hl_r_link", z, "uplink -> link quality", src("ttn_link.js"), pos(1, 8),
+     [["hl_r_rssi"], ["hl_r_snr"], ["hl_r_linkinfo"], ["hl_r_chart_link"]])
+text("hl_r_rssi", z, G_RLORA, 1, "RSSI", pos(2, 7))
+text("hl_r_snr", z, G_RLORA, 2, "SNR", pos(2, 8))
+text("hl_r_linkinfo", z, G_RLORA, 3, "Details", pos(2, 9))
+chart("hl_r_chart_link", z, G_RLORA, 4, "RSSI / SNR, last 6 h", pos(2, 10), 360, "HH:mm")
+
+func("hl_r_init_th", z, "init threshold inputs", INIT_TH, pos(1, 12), [["hl_r_num_low"], ["hl_r_num_high"]])
+numeric("hl_r_num_low", z, G_RTH, 2, "Low threshold (bpm)", "low", 20, pos(2, 12), ["hl_r_store"])
+numeric("hl_r_num_high", z, G_RTH, 3, "High threshold (bpm)", "high", 21, pos(2, 13), ["hl_r_store"])
+func("hl_r_store", z, "store requested", STORE_TH, pos(3, 12), [])
+button("hl_r_btn_send", z, G_RTH, 4, "Send to holter (downlink)", pos(1, 14), ["hl_r_down"])
+func("hl_r_down", z, "build downlink", src("remote_downlink.js"), pos(2, 14), [["hl_r_out_down"], ["hl_r_downinfo"]])
+mqtt_out("hl_r_out_down", z, "TTN down/push", TOPIC_DOWN, "hl_broker_ttn", pos(3, 14))
+text("hl_r_downinfo", z, G_RTH, 5, "Request", pos(3, 15))
+
+template("hl_r_hist", z, G_RHIST, 1, "History period", src("history_form.html"), pos(0, 17), 12, 2, ["hl_r_hq"])
+func("hl_r_hq", z, "build query", src("remote_history_query.js"), pos(1, 17), [["hl_r_influx_in"], ["hl_r_hist"]])
+influx_in("hl_r_influx_in", z, "hl_influx_remote", "query holter_remote", pos(2, 17), ["hl_r_hf"])
+func("hl_r_hf", z, "format results", src("remote_history_format.js"), pos(3, 17),
+     [["hl_r_chart_hbpm"], ["hl_r_chart_hlink"], ["hl_r_hist"]])
+chart("hl_r_chart_hbpm", z, G_RHIST, 2, "Heart rate over the period", pos(4, 16), 44640, "dd/MM HH:mm", 5)
+chart("hl_r_chart_hlink", z, G_RHIST, 3, "RSSI / SNR over the period", pos(4, 18), 44640, "dd/MM HH:mm", 4)
+
+# ======================================================= PHYSICIAN WEB APP
+# Same tab as the remote flow on purpose: the API shares its flow context (session,
+# lastFlags, pendingTh, patients). Design: docs/REMOTE_UI.md. App: /holter/app/
+APP = HERE / "app"
+APP_TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
+             ".js": "text/javascript; charset=utf-8"}
+PATIENTS_FILE = "/home/admin/holter-data/patients.json"
+
+
+def app_code(name):
+    """API function code: alarm module + shared helpers (src/app/lib.js) + handler."""
+    return src("alarms.js") + "\n" + src("app/lib.js") + "\n" + src(f"app/{name}")
+
+
+def app_files():
+    files = {p.name: {"type": APP_TYPES[p.suffix], "body": p.read_text(encoding="utf-8")}
+             for p in sorted(APP.iterdir()) if p.suffix in APP_TYPES}
+    return "const APP_FILES = " + json.dumps(files, ensure_ascii=False) + ";\n"
+
+
+def http_in(nid, method, url, at, wires):
+    return add({"id": nid, "type": "http in", "z": z, "name": f"{method.upper()} {url}", "url": url,
+                "method": method, "upload": False, "swaggerDoc": "", **at, "wires": [wires]})
+
+
+def http_req(nid, name, ret, at, wires):
+    """URL, method, headers and body come from msg (lib.js queryRequest / writeRequest)."""
+    return add({"id": nid, "type": "http request", "z": z, "name": name, "method": "use", "ret": ret,
+                "paytoqs": "ignore", "url": "", "tls": "", "persist": False, "proxy": "",
+                "insecureHTTPParser": False, "authType": "", "senderr": False, "headers": [], **at,
+                "wires": [wires]})
+
+
+def http_resp(nid, at):
+    return add({"id": nid, "type": "http response", "z": z, "name": "", "statusCode": "", "headers": {}, **at,
+                "wires": []})
+
+
+def file_out(nid, at):
+    return add({"id": nid, "type": "file", "z": z, "name": "patients.json", "filename": PATIENTS_FILE,
+                "filenameType": "str", "appendNewline": False, "createDir": True, "overwriteFile": "true",
+                "encoding": "utf8", **at, "wires": [[]]})
+
+
+ROW0 = 22
+add({"id": "hl_a_comment", "type": "comment", "z": z, "name": "Physician web app: /holter/app/ (docs/REMOTE_UI.md)",
+     "info": "REST API under /holter/api, data in InfluxDB 'holter_remote', patient records in " + PATIENTS_FILE,
+     **pos(0, ROW0), "wires": []})
+
+# uplink -> patient-tagged point + alarm episodes
+func("hl_a_records", z, "records (patient tag, episodes)", app_code("records.js"), pos(2, 1),
+     [["hl_r_influx_out"], ["hl_a_records_w"]])
+http_req("hl_a_records_w", "write episodes", "txt", pos(3, 2), [])
+
+# start-up: patient records, then session / alarm state from InfluxDB
+add({"id": "hl_a_boot", "type": "inject", "z": z, "name": "on start", "props": [{"p": "payload"}], "repeat": "",
+     "crontab": "", "once": True, "onceDelay": "5", "topic": "", "payload": "", "payloadType": "date",
+     **pos(0, ROW0 + 1), "wires": [["hl_a_pfile_in", "hl_a_boot_q"]]})
+add({"id": "hl_a_pfile_in", "type": "file in", "z": z, "name": "patients.json", "filename": PATIENTS_FILE,
+     "filenameType": "str", "format": "utf8", "chunk": False, "sendError": False, "encoding": "utf8",
+     "allProps": False, **pos(1, ROW0 + 1), "wires": [["hl_a_pload"]]})
+add({"id": "hl_a_pfile_catch", "type": "catch", "z": z, "name": "no patients.json yet", "scope": ["hl_a_pfile_in"],
+     "uncaught": False, **pos(1, ROW0 + 2), "wires": [["hl_a_pload"]]})
+func("hl_a_pload", z, "load patients", src("app/patients_load.js"), pos(2, ROW0 + 1), [[]])
+func("hl_a_boot_q", z, "query last state", app_code("boot.js"), pos(1, ROW0 + 3), [["hl_a_boot_r"]])
+http_req("hl_a_boot_r", "query", "obj", pos(2, ROW0 + 3), ["hl_a_boot_f"])
+func("hl_a_boot_f", z, "restore state", app_code("boot_fmt.js"), pos(3, ROW0 + 3), [[]])
+
+# static files
+func("hl_a_static", z, "app files", app_files() + src("app/static.js"), pos(1, ROW0 + 5), [["hl_a_static_resp"]])
+http_in("hl_a_in_app", "get", "/holter/app", pos(0, ROW0 + 5), ["hl_a_static"])
+http_in("hl_a_in_appf", "get", "/holter/app/:file", pos(0, ROW0 + 6), ["hl_a_static"])
+http_resp("hl_a_static_resp", pos(2, ROW0 + 5))
+
+# API endpoints: http in -> handler -> (InfluxDB request -> formatter) -> http response
+row = ROW0 + 8
+
+
+def endpoint(key, method, url, handler, fmt=None, ret="obj", extra=None):
+    """handler outputs: 1 InfluxDB request (or the reply when fmt is None), 2 error reply, then `extra`."""
+    global row
+    resp = f"hl_a_{key}_resp"
+    http_in(f"hl_a_in_{key}", method, url, pos(0, row), [f"hl_a_{key}"])
+    if fmt is None:
+        outs = [[resp]]
+    else:
+        outs = [[f"hl_a_{key}_db"], [resp]]
+        http_req(f"hl_a_{key}_db", "InfluxDB", ret, pos(2, row), [f"hl_a_{key}_fmt"])
+        func(f"hl_a_{key}_fmt", z, f"{key} reply", app_code(fmt), pos(3, row), [[resp]])
+    outs += extra or []
+    func(f"hl_a_{key}", z, f"{method.upper()} {key}", app_code(handler), pos(1, row), outs)
+    http_resp(resp, pos(4, row))
+    row += 1 + len(extra or [])
+
+
+endpoint("status", "get", "/holter/api/status", "api/status.js", "api/status_fmt.js")
+endpoint("series", "get", "/holter/api/series", "api/series.js", "api/series_fmt.js")
+endpoint("episodes", "get", "/holter/api/episodes", "api/episodes.js", "api/episodes_fmt.js")
+endpoint("ack", "post", "/holter/api/ack", "api/ack.js", "api/write_fmt.js", "txt")
+endpoint("notes_get", "get", "/holter/api/notes", "api/notes_get.js", "api/notes_fmt.js")
+endpoint("notes_post", "post", "/holter/api/notes", "api/notes_post.js", "api/write_fmt.js", "txt")
+endpoint("patients_get", "get", "/holter/api/patients", "api/patients_get.js")
+endpoint("patients_post", "post", "/holter/api/patients", "api/patients_post.js", "api/write_fmt.js", "txt",
+         [["hl_a_pfile_out1"]])
+file_out("hl_a_pfile_out1", pos(2, row - 1))
+endpoint("patients_delete", "delete", "/holter/api/patients/:id", "api/patients_delete.js", "api/write_fmt.js",
+         "txt", [["hl_a_pfile_out2"], ["hl_a_audit_w"]])
+file_out("hl_a_pfile_out2", pos(2, row - 2))
+http_req("hl_a_audit_w", "write audit", "txt", pos(2, row - 1), [])
+endpoint("session", "post", "/holter/api/session", "api/session.js", "api/write_fmt.js", "txt")
+endpoint("thresholds", "post", "/holter/api/thresholds", "api/thresholds.js", "api/write_fmt.js", "txt",
+         [["hl_a_down"]])
+mqtt_out("hl_a_down", z, "TTN down/push", TOPIC_DOWN, "hl_broker_ttn", pos(2, row - 1))
+endpoint("audit", "get", "/holter/api/audit", "api/audit.js", "api/audit_fmt.js")
+
+
+def main():
+    out = HERE / ("holter-flows.local.json" if WITH_CREDENTIALS else "holter-flows.json")
+    out.write_text(json.dumps(nodes, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    print(f"{out.name}: {len(nodes)} nodes")
+
+
+if __name__ == "__main__":
+    main()

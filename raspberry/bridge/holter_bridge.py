@@ -48,6 +48,9 @@ def parse_line(line: str):
                 "alarm_high": bool(flags & 1),
                 "alarm_low": bool(flags & 2),
                 "signal_lost": bool(flags & 4),
+                "irregular": bool(flags & 16),
+                "pause": bool(flags & 32),
+                "asystole": bool(flags & 64),
                 "th_low": int(f[2]),
                 "th_high": int(f[3]),
                 "joined": f[4] == "1",
@@ -156,12 +159,12 @@ class Bridge:
     def setup_mqtt(self) -> None:
         import paho.mqtt.client as mqtt
 
-        try:  # paho-mqtt >= 2.0
-            client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION1, client_id="holter-bridge")
-        except AttributeError:  # paho-mqtt 1.x (Raspberry Pi OS packages)
+        try:  # paho-mqtt >= 2.0 (Raspbian 13: 2.1)
+            client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="holter-bridge")
+        except AttributeError:  # paho-mqtt 1.x
             client = mqtt.Client(client_id="holter-bridge")
 
-        def on_connect(c, userdata, flags, rc):
+        def on_connect(c, userdata, flags, rc, properties=None):  # v1 and v2 signatures
             log.info("MQTT connected (rc=%s)", rc)
             c.subscribe("holter/cmd")
 

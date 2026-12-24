@@ -1,0 +1,71 @@
+<div>
+  <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+    <label>From <input type="datetime-local" step="1" ng-model="start"></label>
+    <label>To <input type="datetime-local" step="1" ng-model="end"></label>
+    <md-button class="md-raised md-primary" ng-click="load()">Load</md-button>
+    <md-button class="md-raised" ng-click="quick(30)">Last 30 s</md-button>
+    <md-button class="md-raised" ng-click="quick(600)">Last 10 min</md-button>
+    <md-button class="md-raised" ng-click="quick(3600)">Last 1 h</md-button>
+  </div>
+  <canvas id="hl-hist" width="1200" height="300" style="width:100%;height:300px;background:#101820;border-radius:6px;margin-top:8px"></canvas>
+  <div style="font-size:14px">{{info}}</div>
+</div>
+<script>
+(function (scope) {
+  function rounded(d) { d.setMilliseconds(0); return d; }
+  scope.end = rounded(new Date());
+  scope.start = rounded(new Date(Date.now() - 30000));
+  scope.info = 'Pick a period and press Load (raw samples up to 60 s, min/max envelope beyond).';
+
+  scope.load = function () {
+    if (!scope.start || !scope.end) { scope.info = 'Invalid dates'; return; }
+    scope.info = 'Loading...';
+    scope.send({ payload: { start: scope.start.toISOString(), end: scope.end.toISOString() } });
+  };
+  scope.quick = function (s) {
+    scope.end = rounded(new Date());
+    scope.start = rounded(new Date(Date.now() - s * 1000));
+    scope.load();
+  };
+
+  function fmt(ms) { return new Date(ms).toLocaleTimeString(); }
+
+  function draw(d) {
+    var canvas = document.getElementById('hl-hist');
+    if (!canvas) return;
+    var ctx = canvas.getContext('2d'), w = canvas.width, h = canvas.height, i;
+    ctx.fillStyle = '#101820';
+    ctx.fillRect(0, 0, w, h);
+    var n = d.t.length;
+    if (!n) { scope.info = 'No data in this period.'; return; }
+    var a = d.mode === 'raw' ? d.v : d.lo, b = d.mode === 'raw' ? d.v : d.hi;
+    var lo = Math.min.apply(null, a), hi = Math.max.apply(null, b);
+    var pad = Math.max(10, (hi - lo) * 0.1); lo -= pad; hi += pad;
+    var X = function (t) { return (t - d.start) / (d.end - d.start) * w; };
+    var Y = function (v) { return h - 20 - (v - lo) / (hi - lo) * (h - 30); };
+    ctx.fillStyle = '#9fb3c8'; ctx.font = '14px sans-serif';
+    for (i = 0; i <= 4; i++) {                    // time axis labels
+      var t = d.start + i * (d.end - d.start) / 4;
+      ctx.fillText(fmt(t), Math.min(w - 70, X(t)), h - 4);
+    }
+    ctx.strokeStyle = '#4fc3f7'; ctx.lineWidth = d.mode === 'raw' ? 1.5 : 1;
+    ctx.beginPath();
+    for (i = 0; i < n; i++) {
+      var x = X(d.t[i]);
+      if (d.mode === 'raw') {
+        if (i === 0 || d.t[i] - d.t[i - 1] > 100) ctx.moveTo(x, Y(a[i])); else ctx.lineTo(x, Y(a[i]));
+      } else {
+        ctx.moveTo(x, Y(a[i])); ctx.lineTo(x, Y(b[i]));   // min/max envelope
+      }
+    }
+    ctx.stroke();
+    scope.info = n + (d.mode === 'raw' ? ' raw samples' : ' min/max buckets') + ', ' +
+      new Date(d.start).toLocaleString() + ' → ' + new Date(d.end).toLocaleString();
+  }
+
+  scope.$watch('msg', function (msg) {
+    if (msg && msg.payload && msg.payload.t) draw(msg.payload);
+    else if (msg && typeof msg.payload === 'string') scope.info = msg.payload;
+  });
+})(scope);
+</script>
