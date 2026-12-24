@@ -23,7 +23,7 @@ from pathlib import Path
 FS = 360
 N_SAMPLES = 3600
 DAC_MAX = 65535
-MARGIN = 0.05  # same 5 % margin as the professor's mat2csv.py
+MARGIN = 0.05  # same 5 % margin as the course tool mat2csv.py
 
 # (amplitude, centre relative to R in s at RR = 1 s, width in s)
 WAVES = [
